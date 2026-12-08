@@ -89,6 +89,8 @@ public final class InstallerActivity extends Activity {
             update("Signing and verifying output…");
             KeyStore store = KeyStore.getInstance("AndroidKeyStore"); store.load(null);
             String alias = "spotify-mixer-v1";
+            String previousAlias = "spotify-mixer-local-v1";
+            if (!store.containsAlias(alias) && store.containsAlias(previousAlias)) alias = previousAlias;
             appendLog("[KEY] Preparing device-local Android Keystore signing key");
             if (!store.containsAlias(alias)) {
                 KeyPairGenerator generator = KeyPairGenerator.getInstance(KeyProperties.KEY_ALGORITHM_RSA,"AndroidKeyStore");

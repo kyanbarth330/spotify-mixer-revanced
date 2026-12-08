@@ -27,9 +27,6 @@ public final class Mixer {
     }
 
     private static void addNavigation(Activity activity) {
-        try{Auth.attach(activity);}catch(RuntimeException|LinkageError error){Diagnostics.event("Account initialization unavailable: "+error.getClass().getSimpleName());}ThemeRuntime.attach(activity);
-        EqualizerRuntime.attach(activity);
-        EnhancementRuntime.attach(activity);
         activity.getWindow().getDecorView().post(() -> {
             try {
                 FrameLayout host=activity.findViewById(android.R.id.content);
@@ -48,6 +45,9 @@ public final class Mixer {
                 Diagnostics.event("In-app SpotEnhancer navigation added");
             } catch(RuntimeException | LinkageError error){Diagnostics.event("Navigation error: "+error.getClass().getSimpleName());Log.w("SpotEnhancer","Cannot add navigation",error);}
         });
+        try{Auth.attach(activity);}catch(RuntimeException|LinkageError error){Diagnostics.event("Account initialization unavailable: "+error.getClass().getSimpleName());}ThemeRuntime.attach(activity);
+        EqualizerRuntime.attach(activity);
+        EnhancementRuntime.attach(activity);
     }
     private static String[] currentPlaylist(){
         String[] selected=null;

@@ -12,6 +12,7 @@ import org.jf.dexlib2.writer.pool.DexPool;
 import org.jf.dexlib2.writer.io.MemoryDataStore;
 import java.io.*;
 import java.util.*;
+import java.util.zip.*;
 
 public class PatcherTest {
     @Test public void wrongInputRejected() throws Exception {
@@ -28,6 +29,24 @@ public class PatcherTest {
             Collections.emptySet(),Collections.emptyList(),Collections.singletonList(method));
         MemoryDataStore store=new MemoryDataStore();
         DexPool.writeTo(store,new ImmutableDexFile(Opcodes.forApi(24),Collections.singleton(cls)));
+        MemoryDataStore primary = new MemoryDataStore();
+        DexPool.writeTo(primary, new ImmutableDexFile(Opcodes.forApi(24), Collections.emptyList()));
+        File apk = File.createTempFile("activity-in-later-dex", ".apk");
+        try {
+            try (ZipOutputStream zip = new ZipOutputStream(new FileOutputStream(apk))) {
+                zip.putNextEntry(new ZipEntry("classes.dex"));
+                zip.write(primary.getData());
+                zip.closeEntry();
+                zip.putNextEntry(new ZipEntry("classes2.dex"));
+                zip.write(store.getData());
+                zip.closeEntry();
+            }
+            try (ZipFile zip = new ZipFile(apk)) {
+                assertEquals("classes2.dex", Patcher.findActivityDex(zip, Patcher.dexEntries(zip).values()).getName());
+            }
+        } finally {
+            apk.delete();
+        }
         byte[] patched=Patcher.hook(store.getData());
         Method actual=new DexBackedDexFile(Opcodes.forApi(24),patched).getClasses().iterator().next().getMethods().iterator().next();
         Iterator<? extends Instruction> ins=actual.getImplementation().getInstructions().iterator();
