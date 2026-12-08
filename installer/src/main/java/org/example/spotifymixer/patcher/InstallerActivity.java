@@ -34,7 +34,7 @@ public final class InstallerActivity extends Activity {
         EnhancerTheme.text(box,"Your music. Your experience.",22,true);
         LinearLayout card=EnhancerTheme.card(box);
         EnhancerTheme.text(card,"Build on your device",20,true);
-        status=EnhancerTheme.text(card,"Select the supported Spotify 9.1.90.2270 APK. Your APK is processed locally. At least 1 GB of free storage is required. Native playback integration is experimental and needs device verification.",15,false);
+        status=EnhancerTheme.text(card,"Select an original standalone Spotify APK. The app builds locally and needs 1 GB free. Native integration requires the verified 9.1.90.2270 build.",15,false);
         select=EnhancerTheme.button(box,"1. Select APK and build SpotEnhancer",true,()->{});
         select.setOnClickListener(v -> {
             Intent intent = new Intent(Intent.ACTION_OPEN_DOCUMENT).setType("*/*").addCategory(Intent.CATEGORY_OPENABLE);
@@ -78,6 +78,11 @@ public final class InstallerActivity extends Activity {
             if (getFilesDir().getUsableSpace() < 1024L*1024*1024) throw new IOException("At least 1 GB of free storage is required");
             update("Copying and checking APK…");
             try (InputStream in = getContentResolver().openInputStream(uri)) { copy(in,input,300L*1024*1024); }
+            android.content.pm.PackageInfo archive = getPackageManager().getPackageArchiveInfo(input.getPath(), 0);
+            if (archive == null || !"com.spotify.music".equals(archive.packageName)
+                || (archive.splitNames != null && archive.splitNames.length > 0)) {
+                throw new IOException("Select a standalone com.spotify.music APK.");
+            }
             try (InputStream in = getAssets().open("mixer-runtime.zip")) { copy(in,runtime,16L*1024*1024); }
             update("Verifying input and building SpotEnhancer…");
             Patcher.patch(input,runtime,unsigned,this::appendLog);

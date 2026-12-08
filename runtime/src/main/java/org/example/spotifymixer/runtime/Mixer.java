@@ -16,6 +16,17 @@ public final class Mixer {
     private static final String ROW="spotenhancer-navigation";
     private static final WeakHashMap<View,java.lang.ref.WeakReference<Object>> contexts=new WeakHashMap<>();
     public static void attach(Activity activity) {
+        new android.os.Handler(android.os.Looper.getMainLooper()).post(() -> {
+            if (activity.isFinishing() || activity.isDestroyed()) return;
+            try {
+                addNavigation(activity);
+            } catch (RuntimeException | LinkageError error) {
+                Log.w("SpotEnhancer", "Cannot initialize navigation", error);
+            }
+        });
+    }
+
+    private static void addNavigation(Activity activity) {
         try{Auth.attach(activity);}catch(RuntimeException|LinkageError error){Diagnostics.event("Account initialization unavailable: "+error.getClass().getSimpleName());}ThemeRuntime.attach(activity);
         EqualizerRuntime.attach(activity);
         EnhancementRuntime.attach(activity);

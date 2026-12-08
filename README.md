@@ -1,5 +1,9 @@
 # SpotEnhancer
 
+## Compatibility build
+
+The full SpotEnhancer interface is bundled for compatible, original standalone Spotify APKs. The installer verifies the Spotify signing certificate and finds the main Activity across DEX files. For builds other than the verified 9.1.90.2270 input, the tools panel and screens are available, while features that require version-specific Spotify playlist, player, media session or Compose hooks depend on those hooks being ported. Account access continues to use the project's membership server.
+
 ## Version 0.20 — redesigned Theme Studio
 
 [Download installer 0.20](https://github.com/kyanbarth330/spotify-mixer-revanced/actions/runs/39030817202/artifacts/12100057422). [Installer build](https://github.com/kyanbarth330/spotify-mixer-revanced/actions/runs/39030817202) and [Android 35 screen tests](https://github.com/kyanbarth330/spotify-mixer-revanced/actions/runs/39033049460) pass: 96 local unit tests, 31 executed Android tests and separate process-stop persistence checks. English Velvet Purple library/Settings screenshots were visually reviewed.

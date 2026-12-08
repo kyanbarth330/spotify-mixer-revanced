@@ -17,7 +17,7 @@ public class PatcherTest {
     @Test public void wrongInputRejected() throws Exception {
         File f=File.createTempFile("wrong", ".apk");
         try { Patcher.validate(f); fail("accepted unknown input"); }
-        catch (IOException expected) { assertTrue(expected.getMessage().contains("SHA-256")); }
+        catch (IOException expected) { assertTrue(expected.getMessage().contains("APK")); }
         finally { f.delete(); }
     }
     @Test public void hookPreservesThisAndReturn() throws Exception {
@@ -93,7 +93,7 @@ public class PatcherTest {
         List<String> events=new ArrayList<>();
         try{
             try{Patcher.patch(input,input,output,events::add);fail("accepted invalid APK");}
-            catch(IOException expected){assertTrue(expected.getMessage().contains("SHA-256"));}
+            catch(IOException expected){assertTrue(expected.getMessage().contains("APK"));}
             assertEquals(Collections.singletonList("[CHECK] Input SHA-256 and original APK signature"),events);
         }finally{input.delete();output.delete();}
     }

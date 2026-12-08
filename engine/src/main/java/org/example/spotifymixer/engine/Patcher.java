@@ -18,9 +18,10 @@ import java.util.*;
 import java.util.function.Consumer;
 import java.util.zip.*;
 
-/** Exact-input, UI-only patch; shared by Android and the local validation harness. */
+/** Offline SpotEnhancer patcher with native hooks for the verified Spotify build. */
 public final class Patcher {
     public static final String INPUT_SHA256 = "5c05366de31788fd0eec6e046c3610311acf5e63c15345e5bdaca6e8f09fb3b4";
+    private static final String SPOTIFY_CERT_SHA256 = "6505b181933344f93893d586e399b94616183f04349cb572a9e81a3335e28ffd";
     public static final String TARGET = "Lcom/spotify/music/SpotifyMainActivity;";
     public static String hash(File file) throws Exception {
         MessageDigest md = MessageDigest.getInstance("SHA-256");
@@ -33,12 +34,18 @@ public final class Patcher {
         return s.toString();
     }
     public static void validate(File input) throws Exception {
-        if (!INPUT_SHA256.equals(hash(input))) throw new IOException("This is not the supported 9.1.90.2270 APK (SHA-256 mismatch).");
-        ApkVerifier.Result result = new ApkVerifier.Builder(input).setMinCheckedPlatformVersion(24).build().verify();
-        if (!result.isVerified()) throw new IOException("Invalid input APK signature: " + result.getErrors());
+        ApkVerifier.Result result;
+        try { result = new ApkVerifier.Builder(input).build().verify(); }
+        catch (com.android.apksig.apk.ApkFormatException error) { throw new IOException("Invalid input APK format.", error); }
+        List<X509Certificate> signers = result.getSignerCertificates();
+        if (!result.isVerified() || signers.size() != 1) throw new IOException("Invalid input APK signature: " + result.getErrors());
+        byte[] digest = MessageDigest.getInstance("SHA-256").digest(signers.get(0).getEncoded());
+        StringBuilder fingerprint = new StringBuilder();
+        for (byte value : digest) fingerprint.append(String.format(Locale.ROOT, "%02x", value & 255));
+        if (!SPOTIFY_CERT_SHA256.contentEquals(fingerprint)) throw new IOException("The APK does not have the known Spotify signing certificate.");
     }
     static byte[] hook(byte[] bytes) throws Exception {
-        DexBackedDexFile dex = new DexBackedDexFile(Opcodes.forApi(24), bytes);
+        DexBackedDexFile dex = new DexBackedDexFile(null, bytes);
         List<ClassDef> classes = new ArrayList<>(); int matches = 0;
         for (ClassDef cls : dex.getClasses()) {
             if (!TARGET.equals(cls.getType())) { classes.add(cls); continue; }
@@ -110,25 +117,31 @@ public final class Patcher {
     public static void patch(File input, File runtime, File unsigned, Consumer<String> log) throws Exception {
         log.accept("[CHECK] Input SHA-256 and original APK signature");
         validate(input);
-        log.accept("[OK] Supported Spotify APK verified");
+        boolean nativeHooks = INPUT_SHA256.equals(hash(input));
+        log.accept(nativeHooks ? "[OK] Verified build · native hooks enabled"
+            : "[OK] Spotify signature verified · version-specific native hooks unavailable");
         List<byte[]> runtimeDex = validateRuntime(runtime,log);
         try (ZipFile zip = new ZipFile(input)) {
-            byte[] patched;byte[][] themed;
-            byte[][] playlist;
-            byte[] manifest;
-            log.accept("[PATCH] classes.dex · playlist lifecycle + search client hooks");
-            try (InputStream in = zip.getInputStream(zip.getEntry("classes.dex"))) { playlist = PlaylistHook.patch(read(in)); }
-            log.accept("[PATCH] classes.dex · media session capture (relocated wrapper)");
-            byte[][] media=MediaHook.patch(playlist[0]);playlist[0]=media[0];playlist[1]=ThemeHook.merge(playlist[1],media[1]);
-            log.accept("[PATCH] classes4.dex · native Compose color conversion");
-            try(InputStream in=zip.getInputStream(zip.getEntry("classes4.dex"))){themed=ThemeHook.patch(read(in));}
-            playlist[1]=ThemeHook.merge(playlist[1],themed[1]);
-            log.accept("[PATCH] AndroidManifest.xml · private SpotEnhancer Activity");
-            try (InputStream in = zip.getInputStream(zip.getEntry("AndroidManifest.xml"))) { manifest = ManifestEditor.addActivity(read(in)); }
-            log.accept("[PATCH] classes2.dex · Activity + native playlist/player services");
-            try (InputStream in = zip.getInputStream(zip.getEntry("classes2.dex"))) { patched = hook(ServiceHooks.patch(read(in))); }
-            for (int i = 0; i < runtimeDex.size()+1; i++)
-                if (zip.getEntry("classes" + (18+i) + ".dex") != null) throw new IOException("Runtime DEX slot already occupied");
+            Map<String, byte[]> replacements = new HashMap<>();
+            ZipEntry manifest = zip.getEntry("AndroidManifest.xml");
+            if (manifest == null) throw new IOException("APK is missing AndroidManifest.xml.");
+            try (InputStream in = zip.getInputStream(manifest)) {
+                replacements.put(manifest.getName(), ManifestEditor.addActivity(read(in)));
+            }
+            SortedMap<Integer, ZipEntry> dexEntries = dexEntries(zip);
+            List<byte[]> additions = new ArrayList<>(runtimeDex);
+            if (nativeHooks) {
+                byte[][] playlist = PlaylistHook.patch(readEntry(zip, dexEntries.get(1)));
+                byte[][] media = MediaHook.patch(playlist[0]);
+                byte[][] themed = ThemeHook.patch(readEntry(zip, dexEntries.get(4)));
+                replacements.put("classes.dex", media[0]);
+                replacements.put("classes4.dex", themed[0]);
+                replacements.put("classes2.dex", hook(ServiceHooks.patch(readEntry(zip, dexEntries.get(2)))));
+                additions.add(ThemeHook.merge(ThemeHook.merge(playlist[1], media[1]), themed[1]));
+            } else {
+                ZipEntry target = findActivityDex(zip, dexEntries.values());
+                replacements.put(target.getName(), hook(readEntry(zip, target)));
+            }
             log.accept("[BUILD] Rebuilding APK · preserve resources/native libraries · 16 KiB alignment");
             try (CountOutput counter = new CountOutput(new FileOutputStream(unsigned)); ZipOutputStream out = new ZipOutputStream(counter)) {
                 Enumeration<? extends ZipEntry> entries = zip.entries();
@@ -139,10 +152,12 @@ public final class Patcher {
                     if (upper.startsWith("META-INF/") && (upper.endsWith(".RSA") || upper.endsWith(".DSA") || upper.endsWith(".EC") || upper.endsWith(".SF") || upper.equals("META-INF/MANIFEST.MF"))) continue;
                     // Source stamp identifies the original distribution and is invalid after modification.
                     if (name.equals("stamp-cert-sha256")) continue;
-                    if (name.equals("classes.dex")) { put(out, name, playlist[0]); log.accept("[OK] classes.dex patched"); continue; }
-                    if (name.equals("AndroidManifest.xml")) { put(out, name, manifest); log.accept("[OK] AndroidManifest.xml patched"); continue; }
-                    if (name.equals("classes4.dex")) {put(out,name,themed[0]);log.accept("[OK] classes4.dex theme hook relocated");continue;}
-                    if (name.equals("classes2.dex")) { put(out, name, patched); log.accept("[OK] classes2.dex patched"); continue; }
+                    byte[] replacement = replacements.get(name);
+                    if (replacement != null) {
+                        put(out, name, replacement);
+                        log.accept("[OK] " + name + " patched");
+                        continue;
+                    }
                     ZipEntry entry = new ZipEntry(name); entry.setTime(315532800000L);
                     if (old.getMethod() == ZipEntry.STORED) {
                         entry.setMethod(ZipEntry.STORED); entry.setSize(old.getSize()); entry.setCrc(old.getCrc());
@@ -158,12 +173,55 @@ public final class Patcher {
                     out.closeEntry();
                     if(name.matches("classes([0-9]+)?\\.dex"))log.accept("[KEEP] "+name+" unchanged");
                 }
-                for (int i = 0; i < runtimeDex.size(); i++) {String name="classes"+(18+i)+".dex";put(out,name,runtimeDex.get(i));log.accept("[ADD] "+name+" · SpotEnhancer runtime");}
-                put(out, "classes" + (18+runtimeDex.size()) + ".dex", playlist[1]);
-                log.accept("[ADD] classes"+(18+runtimeDex.size())+".dex · relocated playlist/search client hooks");
+                int number = dexEntries.size() + 1;
+                for (byte[] dex : additions) {
+                    String name = "classes" + number++ + ".dex";
+                    put(out, name, dex);
+                    log.accept("[ADD] " + name + " · SpotEnhancer runtime or relocated hooks");
+                }
             }
         } catch (Exception e) { log.accept("[ERROR] Patching stopped: "+e.getClass().getSimpleName());unsigned.delete(); throw e; }
     }
+    static SortedMap<Integer, ZipEntry> dexEntries(ZipFile zip) throws IOException {
+        SortedMap<Integer, ZipEntry> dex = new TreeMap<>();
+        Set<String> names = new HashSet<>();
+        Enumeration<? extends ZipEntry> entries = zip.entries();
+        while (entries.hasMoreElements()) {
+            ZipEntry entry = entries.nextElement();
+            String name = entry.getName();
+            if (!names.add(name)) throw new IOException("Duplicate APK entry: " + name);
+            if (name.equals("classes.dex")) dex.put(1, entry);
+            else if (name.matches("classes[0-9]+[.]dex")) {
+                int number = Integer.parseInt(name.substring(7, name.length() - 4));
+                if (number < 2 || !name.equals("classes" + number + ".dex")) throw new IOException("Invalid DEX name: " + name);
+                dex.put(number, entry);
+            }
+        }
+        if (dex.isEmpty() || dex.lastKey() != dex.size()) throw new IOException("Incomplete APK DEX sequence.");
+        return dex;
+    }
+
+    static ZipEntry findActivityDex(ZipFile zip, Collection<ZipEntry> entries) throws IOException {
+        ZipEntry target = null;
+        for (ZipEntry entry : entries) {
+            DexBackedDexFile dex = new DexBackedDexFile(null, readEntry(zip, entry));
+            for (ClassDef cls : dex.getClasses()) {
+                String type = cls.getType();
+                if (type.startsWith("Lorg/example/spotifymixer/")) throw new IOException("SpotEnhancer classes already present.");
+                if (TARGET.equals(type)) {
+                    if (target != null) throw new IOException("More than one SpotifyMainActivity found.");
+                    target = entry;
+                }
+            }
+        }
+        if (target == null) throw new IOException("SpotifyMainActivity was not found on this build.");
+        return target;
+    }
+
+    private static byte[] readEntry(ZipFile zip, ZipEntry entry) throws IOException {
+        try (InputStream in = zip.getInputStream(entry)) { return read(in); }
+    }
+
     public static void sign(File unsigned, File signed, PrivateKey key, X509Certificate cert) throws Exception {sign(unsigned,signed,key,cert,message -> {});}
     public static void sign(File unsigned, File signed, PrivateKey key, X509Certificate cert, Consumer<String> log) throws Exception {
         try {
