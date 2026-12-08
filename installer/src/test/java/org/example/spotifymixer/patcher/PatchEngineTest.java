@@ -14,6 +14,7 @@ import org.jf.dexlib2.iface.instruction.*;
 import org.jf.dexlib2.iface.reference.*;
 import org.jf.dexlib2.immutable.*;
 import org.jf.dexlib2.immutable.instruction.ImmutableInstruction10x;
+import org.jf.dexlib2.immutable.instruction.ImmutableInstruction11n;
 import org.jf.dexlib2.writer.io.MemoryDataStore;
 import org.jf.dexlib2.writer.pool.DexPool;
 
@@ -46,6 +47,8 @@ public class PatchEngineTest {
                 Iterator<? extends Instruction> code = hook.getImplementation().getInstructions().iterator();
                 ReferenceInstruction invoke = (ReferenceInstruction) code.next();
                 assertEquals(PatchEngine.PAYLOAD, ((MethodReference) invoke.getReference()).getDefiningClass());
+                assertEquals(0, ((RegisterRangeInstruction) invoke).getStartRegister());
+                assertEquals(Opcode.CONST_4, code.next().getOpcode());
                 assertEquals(Opcode.RETURN_VOID, code.next().getOpcode());
                 assertFalse(code.hasNext());
             }
@@ -57,7 +60,8 @@ public class PatchEngineTest {
 
     private static byte[] fixtureDex(String type) throws IOException {
         ImmutableMethodImplementation code = new ImmutableMethodImplementation(1,
-            Collections.singletonList(new ImmutableInstruction10x(Opcode.RETURN_VOID)),
+            Arrays.asList(new ImmutableInstruction11n(Opcode.CONST_4, 0, 1),
+                new ImmutableInstruction10x(Opcode.RETURN_VOID)),
             Collections.emptyList(), Collections.emptyList());
         ImmutableMethod method = new ImmutableMethod(type, "onResume", Collections.emptyList(),
             "V", AccessFlags.PROTECTED.getValue(), Collections.emptySet(), Collections.emptySet(), code);

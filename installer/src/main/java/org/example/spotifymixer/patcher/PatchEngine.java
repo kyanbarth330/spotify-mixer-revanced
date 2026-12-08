@@ -13,7 +13,6 @@ import org.jf.dexlib2.immutable.*;
 import org.jf.dexlib2.immutable.reference.ImmutableMethodReference;
 import org.jf.dexlib2.builder.MutableMethodImplementation;
 import org.jf.dexlib2.builder.instruction.BuilderInstruction3rc;
-import org.jf.dexlib2.builder.instruction.BuilderInstruction10x;
 import org.jf.dexlib2.dexbacked.DexBackedDexFile;
 import org.jf.dexlib2.writer.pool.DexPool;
 import org.jf.dexlib2.writer.io.MemoryDataStore;
@@ -121,15 +120,15 @@ public final class PatchEngine {
                 if(m.getName().equals("onResume") && m.getParameterTypes().isEmpty() && m.getReturnType().equals("V")) {
                     if(m.getImplementation()==null || (m.getAccessFlags() & 8)!=0)throw new IOException("Ongeldige onResume");
                     MutableMethodImplementation impl=new MutableMethodImplementation(m.getImplementation());
-                    int receiver=impl.getRegisterCount()-1;
-                    for(int i=impl.getInstructions().size()-1;i>=0;i--) {
-                        if(impl.getInstructions().get(i).getOpcode()==Opcode.RETURN_VOID) {
-                            impl.replaceInstruction(i,new BuilderInstruction3rc(Opcode.INVOKE_STATIC_RANGE,receiver,1,
-                                new ImmutableMethodReference(PAYLOAD,"attach",Collections.singletonList("Landroid/app/Activity;"),"V")));
-                            impl.addInstruction(i + 1, new BuilderInstruction10x(Opcode.RETURN_VOID));
-                            hooks++;
-                        }
+                    // At method entry p0 still holds the Activity. The original code may reuse it later.
+                    int receiver = impl.getRegisterCount() - 1;
+                    if (receiver < 0 || impl.getInstructions().isEmpty()) {
+                        throw new IOException("Ongeldige onResume-registers of instructies.");
                     }
+                    impl.addInstruction(0, new BuilderInstruction3rc(Opcode.INVOKE_STATIC_RANGE, receiver, 1,
+                        new ImmutableMethodReference(PAYLOAD, "attach",
+                            Collections.singletonList("Landroid/app/Activity;"), "V")));
+                    hooks++;
                     methods.add(new ImmutableMethod(m.getDefiningClass(),m.getName(),m.getParameters(),m.getReturnType(),m.getAccessFlags(),m.getAnnotations(),m.getHiddenApiRestrictions(),impl));
                 } else methods.add(m);
             }

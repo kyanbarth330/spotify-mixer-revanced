@@ -1,6 +1,8 @@
 package org.spotify.mixer.injected;
 
 import android.app.*;
+import android.os.Handler;
+import android.os.Looper;
 import android.view.*;
 import android.widget.*;
 import android.content.SharedPreferences;
@@ -9,6 +11,12 @@ import android.content.SharedPreferences;
 public final class MixerMenu {
     private static final String TAG="spotify-mixer-menu-v1";
     public static void attach(Activity activity) {
+        new Handler(Looper.getMainLooper()).post(() -> {
+            if (!activity.isFinishing() && !activity.isDestroyed()) addButton(activity);
+        });
+    }
+
+    private static void addButton(Activity activity) {
         try {
             ViewGroup content=activity.findViewById(android.R.id.content);
             if(content==null || content.findViewWithTag(TAG)!=null)return;
