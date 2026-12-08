@@ -25,6 +25,13 @@ jobs:
         run: |
           echo "ANDROID_HOME=$ANDROID_HOME"
           test -d "$ANDROID_HOME/platforms/android-35" || "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --sdk_root="$ANDROID_HOME" "platforms;android-35" "build-tools;35.0.0"
+      - name: Test Spotify version handling
+        run: |
+          classes="$(mktemp -d)"
+          javac -d "$classes" \
+            installer/src/main/java/org/example/spotifymixer/patcher/SpotifyVersion.java \
+            installer/src/test/java/org/example/spotifymixer/patcher/SpotifyVersionTest.java
+          java -cp "$classes" org.example.spotifymixer.patcher.SpotifyVersionTest
       - name: Build debug installer
         run: gradle :installer:assembleDebug --no-daemon
       - uses: actions/upload-artifact@v4

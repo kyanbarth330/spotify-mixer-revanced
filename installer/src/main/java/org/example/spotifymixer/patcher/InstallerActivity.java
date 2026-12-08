@@ -147,8 +147,9 @@ public class InstallerActivity extends Activity {
     }
 
     private void inspect(Uri uri) {
-        File apk = new File(getCacheDir(), "selected-spotify.apk");
+        File apk = null;
         try {
+            apk = File.createTempFile("selected-spotify-", ".apk", getCacheDir());
             MessageDigest digest = MessageDigest.getInstance("SHA-256");
             long count = 0;
             try (InputStream input = getContentResolver().openInputStream(uri);
@@ -175,25 +176,24 @@ public class InstallerActivity extends Activity {
             }
             PackageInfo info = getPackageManager().getPackageArchiveInfo(apk.getAbsolutePath(), 0);
             String pkg = info == null ? "" : info.packageName;
-            String version = info == null ? "onbekend" : info.versionName;
+            String version = info == null ? null : info.versionName;
             boolean spotify = "com.spotify.music".equals(pkg);
-            boolean supported = spotify && "9.1.90.2270".equals(version);
+
             String hash = hex(digest.digest());
             String message = "Pakket: " + (pkg.isEmpty() ? "niet herkend" : pkg)
-                + "\\nVersie: " + version
+                + "\\nVersie: " + (version == null ? "onbekend" : version)
                 + "\\nDEX-bestanden: " + dexCount
                 + "\\nInstellingenlayout aanwezig: " + (settingsLayout ? "ja" : "nee")
                 + "\\nSHA-256: " + hash
                 + "\\n\\n" + (!manifest || !dex ? "Ongeldige APK-structuur."
                    : !spotify ? "Dit is geen Spotify-APK."
-                   : !supported ? "Spotify gevonden, maar deze versie is niet het onderzochte doelwit (9.1.90.2270)."
-                   : "Spotify-doelversie herkend. UI-patchmotor nog niet geïmplementeerd.");
+                   : SpotifyVersion.describe(version));
             runOnUiThread(() -> status.setText(message.replace("\\n", "\n")));
         } catch (Exception ex) {
             runOnUiThread(() -> status.setText("Controle mislukt: " + ex.getMessage()));
         } finally {
             // Keep no third-party APK copy on the device.
-            apk.delete();
+            if (apk != null) apk.delete();
             runOnUiThread(() -> selectButton.setEnabled(true));
         }
     }
