@@ -13,13 +13,15 @@ import org.jf.dexlib2.immutable.*;
 import org.jf.dexlib2.immutable.reference.ImmutableMethodReference;
 import org.jf.dexlib2.builder.MutableMethodImplementation;
 import org.jf.dexlib2.builder.instruction.BuilderInstruction3rc;
+import org.jf.dexlib2.builder.instruction.BuilderInstruction10x;
 import org.jf.dexlib2.dexbacked.DexBackedDexFile;
 import org.jf.dexlib2.writer.pool.DexPool;
 import org.jf.dexlib2.writer.io.MemoryDataStore;
 
-/** Exact-input, offline patch. Does not bypass entitlement or playback checks. */
+/** Offline Mixer UI patch for signed Spotify APKs with a compatible activity. */
 public final class PatchEngine {
-    public static final String INPUT_SHA256 = "5c05366de31788fd0eec6e046c3610311acf5e63c15345e5bdaca6e8f09fb3b4";
+    private static final String SPOTIFY_CERT_SHA256 =
+        "6505b181933344f93893d586e399b94616183f04349cb572a9e81a3335e28ffd";
     static final String TARGET = "Lcom/spotify/music/SpotifyMainActivity;";
     static final String PAYLOAD = "Lorg/spotify/mixer/injected/MixerMenu;";
     public static String sha256(File file) throws Exception {
@@ -27,33 +29,90 @@ public final class PatchEngine {
         try (InputStream in = new FileInputStream(file)) { byte[] b=new byte[65536]; int n; while((n=in.read(b))!=-1)d.update(b,0,n); }
         StringBuilder s=new StringBuilder(); for(byte b:d.digest())s.append(String.format(Locale.ROOT,"%02x",b&255)); return s.toString();
     }
+    public static void verifySpotifySignature(File input) throws Exception {
+        ApkVerifier.Result result = new ApkVerifier.Builder(input).build().verify();
+        List<X509Certificate> signers = result.getSignerCertificates();
+        if (!result.isVerified() || signers.size() != 1) {
+            throw new IOException("De originele APK-handtekening is ongeldig.");
+        }
+        byte[] fingerprint = MessageDigest.getInstance("SHA-256").digest(signers.get(0).getEncoded());
+        StringBuilder hex = new StringBuilder();
+        for (byte value : fingerprint) hex.append(String.format(Locale.ROOT, "%02x", value & 255));
+        if (!SPOTIFY_CERT_SHA256.contentEquals(hex)) {
+            throw new IOException("De APK is niet ondertekend met het bekende Spotify-certificaat.");
+        }
+    }
+
     public static void patch(File input, byte[] payload, File unsigned) throws Exception {
-        if (!INPUT_SHA256.equals(sha256(input))) throw new IOException("Alleen de exact onderzochte Spotify 9.1.90.2270 APK wordt ondersteund (SHA-256 wijkt af).");
-        DexBackedDexFile extra = new DexBackedDexFile(Opcodes.forApi(24),payload);
-        boolean foundPayload=false; for(ClassDef c:extra.getClasses())if(c.getType().equals(PAYLOAD))foundPayload=true;
-        if(!foundPayload)throw new IOException("Mixer-payload ontbreekt");
-        try (ZipFile zip=new ZipFile(input)) {
-            if(zip.getEntry("classes18.dex")!=null)throw new IOException("APK heeft al classes18.dex");
-            byte[] patched=patchDex(read(zip.getInputStream(zip.getEntry("classes2.dex"))));
-            try(AlignedZip out=new AlignedZip(new FileOutputStream(unsigned))) {
-                Enumeration<? extends ZipEntry> entries=zip.entries();
-                while(entries.hasMoreElements()) {
-                    ZipEntry e=entries.nextElement(); String name=e.getName();
-                    if(e.isDirectory() || isSignature(name) || name.equals("stamp-cert-sha256"))continue;
-                    byte[] data=name.equals("classes2.dex") ? patched : read(zip.getInputStream(e));
-                    // Retain native libraries and resources as STORED. Alignment is handled below.
-                    write(out,name,data,name.endsWith(".so") || name.equals("resources.arsc"));
+        verifySpotifySignature(input);
+        rewrite(input, payload, unsigned);
+    }
+
+    static void rewrite(File input, byte[] payload, File unsigned) throws Exception {
+        DexBackedDexFile extra = new DexBackedDexFile(null, payload);
+        Set<String> payloadClasses = new HashSet<>();
+        for (ClassDef c : extra.getClasses()) payloadClasses.add(c.getType());
+        if (!payloadClasses.contains(PAYLOAD)) throw new IOException("Mixer-payload ontbreekt");
+
+        try (ZipFile zip = new ZipFile(input)) {
+            SortedMap<Integer, ZipEntry> dexEntries = new TreeMap<>();
+            Set<String> names = new HashSet<>();
+            Enumeration<? extends ZipEntry> entries = zip.entries();
+            while (entries.hasMoreElements()) {
+                ZipEntry entry = entries.nextElement();
+                String name = entry.getName();
+                if (!names.add(name)) throw new IOException("Dubbele APK-entry: " + name);
+                if (name.equals("classes.dex")) dexEntries.put(1, entry);
+                else if (name.matches("classes[0-9]+[.]dex")) {
+                    int number = Integer.parseInt(name.substring(7, name.length() - 4));
+                    if (number < 2 || !name.equals("classes" + number + ".dex")) {
+                        throw new IOException("Ongeldige DEX-naam: " + name);
+                    }
+                    dexEntries.put(number, entry);
                 }
-                write(out,"classes18.dex",payload,false);
             }
-        } catch(Exception e) { unsigned.delete(); throw e; }
+            if (!names.contains("AndroidManifest.xml") || !dexEntries.containsKey(1)
+                    || dexEntries.lastKey() != dexEntries.size()) {
+                throw new IOException("APK mist het manifest of een aaneengesloten reeks DEX-bestanden.");
+            }
+
+            ZipEntry target = null;
+            for (ZipEntry entry : dexEntries.values()) {
+                DexBackedDexFile dex = new DexBackedDexFile(null, read(zip.getInputStream(entry)));
+                for (ClassDef c : dex.getClasses()) {
+                    if (payloadClasses.contains(c.getType())) throw new IOException("Mixer-klassen bestaan al in de APK.");
+                    if (c.getType().equals(TARGET)) {
+                        if (target != null) throw new IOException("Meerdere Spotify-activiteiten gevonden.");
+                        target = entry;
+                    }
+                }
+            }
+            if (target == null) throw new IOException("SpotifyMainActivity ontbreekt. Deze build gebruikt een ander invoegpunt.");
+
+            byte[] patched = patchDex(read(zip.getInputStream(target)));
+            try (AlignedZip out = new AlignedZip(new FileOutputStream(unsigned))) {
+                entries = zip.entries();
+                while (entries.hasMoreElements()) {
+                    ZipEntry entry = entries.nextElement();
+                    String name = entry.getName();
+                    if (entry.isDirectory() || isSignature(name) || name.equals("stamp-cert-sha256")) continue;
+                    byte[] data = name.equals(target.getName()) ? patched : read(zip.getInputStream(entry));
+                    write(out, name, data, entry.getMethod() == ZipEntry.STORED
+                        || name.endsWith(".so") || name.equals("resources.arsc"));
+                }
+                write(out, "classes" + (dexEntries.size() + 1) + ".dex", payload, false);
+            }
+        } catch (Exception e) {
+            unsigned.delete();
+            throw e;
+        }
     }
     static boolean isSignature(String name) {
         String upper=name.toUpperCase(Locale.ROOT);
         return upper.equals("META-INF/MANIFEST.MF") || upper.matches("META-INF/[^/]+\\.(SF|RSA|DSA|EC)");
     }
     static byte[] patchDex(byte[] bytes) throws Exception {
-        DexBackedDexFile dex=new DexBackedDexFile(Opcodes.forApi(24),bytes);
+        DexBackedDexFile dex=new DexBackedDexFile(null,bytes);
         DexPool pool=new DexPool(dex.getOpcodes()); int hooks=0;
         for(ClassDef c:dex.getClasses()) {
             if(!c.getType().equals(TARGET)) { pool.internClass(c); continue; }
@@ -65,8 +124,9 @@ public final class PatchEngine {
                     int receiver=impl.getRegisterCount()-1;
                     for(int i=impl.getInstructions().size()-1;i>=0;i--) {
                         if(impl.getInstructions().get(i).getOpcode()==Opcode.RETURN_VOID) {
-                            impl.addInstruction(i,new BuilderInstruction3rc(Opcode.INVOKE_STATIC_RANGE,receiver,1,
+                            impl.replaceInstruction(i,new BuilderInstruction3rc(Opcode.INVOKE_STATIC_RANGE,receiver,1,
                                 new ImmutableMethodReference(PAYLOAD,"attach",Collections.singletonList("Landroid/app/Activity;"),"V")));
+                            impl.addInstruction(i + 1, new BuilderInstruction10x(Opcode.RETURN_VOID));
                             hooks++;
                         }
                     }

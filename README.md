@@ -1,6 +1,6 @@
 # Spotify Mixer Installer (experimental)
 
-One Android installer selects **your own exact Spotify 9.1.90.2270 APK**, injects a resource-free Mixer menu, rebuilds and signs the APK locally, and opens Android's installation confirmation.
+One Android installer selects **your own original, standalone Spotify APK**, injects a resource-free Mixer menu, rebuilds and signs the APK locally, and opens Android's installation confirmation.
 
 The menu contains two editable playlist labels/links and a saved 0–100% ratio. **It does not select Spotify playlists, mix playback, change the queue, or implement premium features.** The entry is a floating Mixer button in `SpotifyMainActivity`, not a row in Spotify Settings.
 
@@ -17,13 +17,13 @@ Or run [Build Android Mixer installer](../../actions/workflows/build-installer.y
 ## Use
 
 1. Install the installer on Android 7.0+ and select the original APK through the document picker.
-2. Tap **Bouw en onderteken**. The installer checks the exact input hash, injects one call into the main Activity, appends `classes18.dex`, rebuilds with aligned native libraries, and verifies its new v2 signature.
+2. Tap **Bouw en onderteken**. The installer verifies the Spotify signature, locates a compatible main Activity across the DEX files, injects the Mixer call, appends the Mixer DEX, rebuilds with aligned native libraries, and verifies its new v2 signature.
 3. Tap **Open Android-installatie**. Grant this installer permission to install apps if Android requests it, then confirm the system installation screen.
 4. Open Spotify and look for **Mixer**. Menu visibility, login and playback need device validation; see [test status](docs/VALIDATION.md).
 
 An official Spotify install uses a different signing certificate and cannot be updated with this output. Removing Spotify can delete local downloads. This installer never automatically removes Spotify. The signing key stays in AndroidKeyStore; removing the installer or clearing its data loses that key and prevents signing compatible future Spotify updates.
 
-Only SHA-256 `5c05366de31788fd0eec6e046c3610311acf5e63c15345e5bdaca6e8f09fb3b4` is accepted. Other builds, split APKs and already-patched inputs are unsupported. Allow at least 700 MB free storage. Low-memory devices may fail during DEX rebuilding.
+The installer accepts versions signed with the documented Spotify certificate when they retain the compatible Activity hook. Split APKs, already-patched inputs, and versions without that hook are unsupported. The documented real-APK test covers 9.1.90.2270 only. Allow at least 700 MB free storage. Low-memory devices may fail during DEX rebuilding.
 
 ## Evidence and limitations
 

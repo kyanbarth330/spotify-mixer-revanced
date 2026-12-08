@@ -12,14 +12,65 @@ import org.jf.dexlib2.dexbacked.*;
 import org.jf.dexlib2.iface.*;
 import org.jf.dexlib2.iface.instruction.*;
 import org.jf.dexlib2.iface.reference.*;
+import org.jf.dexlib2.immutable.*;
+import org.jf.dexlib2.immutable.instruction.ImmutableInstruction10x;
+import org.jf.dexlib2.writer.io.MemoryDataStore;
+import org.jf.dexlib2.writer.pool.DexPool;
 
 public class PatchEngineTest {
-    @Test public void rejectsUnknownInputBeforeParsing() throws Exception {
+    @Test public void rejectsUnsignedOrMalformedInput() throws Exception {
         File input=File.createTempFile("invalid",".apk"),out=File.createTempFile("output",".apk");out.delete();
         try {PatchEngine.patch(input,new byte[0],out);fail("Unexpected acceptance");}
-        catch(IOException expected){assertTrue(expected.getMessage().contains("SHA-256"));assertFalse(out.exists());}
+        catch(Exception expected){assertFalse(out.exists());}
         finally{input.delete();out.delete();}
     }
+    @Test public void findsActivityInLaterDexAndAppendsPayload() throws Exception {
+        File input = File.createTempFile("fixture", ".apk");
+        File output = File.createTempFile("patched", ".apk");
+        byte[] payload = java.nio.file.Files.readAllBytes(new File("build/generated/payloadAssets/mixer.dex").toPath());
+        try {
+            byte[] primary = fixtureDex("Lfixture/Other;");
+            try (ZipOutputStream zip = new ZipOutputStream(new FileOutputStream(input))) {
+                PatchEngine.write(zip, "AndroidManifest.xml", new byte[]{1}, false);
+                PatchEngine.write(zip, "classes.dex", primary, false);
+                PatchEngine.write(zip, "classes2.dex", fixtureDex("Lfixture/Second;"), false);
+                PatchEngine.write(zip, "classes3.dex", fixtureDex(PatchEngine.TARGET), false);
+            }
+            PatchEngine.rewrite(input, payload, output);
+            try (ZipFile zip = new ZipFile(output)) {
+                assertArrayEquals(primary, PatchEngine.read(zip.getInputStream(zip.getEntry("classes.dex"))));
+                assertArrayEquals(payload, PatchEngine.read(zip.getInputStream(zip.getEntry("classes4.dex"))));
+                DexBackedDexFile patched = new DexBackedDexFile(null,
+                    PatchEngine.read(zip.getInputStream(zip.getEntry("classes3.dex"))));
+                Method hook = patched.getClasses().iterator().next().getMethods().iterator().next();
+                Iterator<? extends Instruction> code = hook.getImplementation().getInstructions().iterator();
+                ReferenceInstruction invoke = (ReferenceInstruction) code.next();
+                assertEquals(PatchEngine.PAYLOAD, ((MethodReference) invoke.getReference()).getDefiningClass());
+                assertEquals(Opcode.RETURN_VOID, code.next().getOpcode());
+                assertFalse(code.hasNext());
+            }
+        } finally {
+            input.delete();
+            output.delete();
+        }
+    }
+
+    private static byte[] fixtureDex(String type) throws IOException {
+        ImmutableMethodImplementation code = new ImmutableMethodImplementation(1,
+            Collections.singletonList(new ImmutableInstruction10x(Opcode.RETURN_VOID)),
+            Collections.emptyList(), Collections.emptyList());
+        ImmutableMethod method = new ImmutableMethod(type, "onResume", Collections.emptyList(),
+            "V", AccessFlags.PROTECTED.getValue(), Collections.emptySet(), Collections.emptySet(), code);
+        ImmutableClassDef cls = new ImmutableClassDef(type, AccessFlags.PUBLIC.getValue(),
+            "Landroid/app/Activity;", Collections.emptyList(), null, Collections.emptySet(),
+            Collections.emptyList(), Collections.singletonList(method));
+        DexPool pool = new DexPool(Opcodes.forApi(24));
+        pool.internClass(cls);
+        MemoryDataStore store = new MemoryDataStore();
+        pool.writeTo(store);
+        return store.getData();
+    }
+
     @Test public void bundledPayloadContainsMenu() throws Exception {
         byte[] payload=java.nio.file.Files.readAllBytes(new File("build/generated/payloadAssets/mixer.dex").toPath());
         DexBackedDexFile dex=new DexBackedDexFile(Opcodes.forApi(24),payload);

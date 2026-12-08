@@ -22,7 +22,7 @@ public class InstallerActivity extends Activity {
         input=new File(getCacheDir(),"selected.apk");output=new File(getFilesDir(),"output/spotify-mixer.apk");
         LinearLayout root=new LinearLayout(this);root.setOrientation(1);root.setPadding(32,48,32,32);
         TextView title=new TextView(this);title.setText("Spotify Mixer Installer");title.setTextSize(24);root.addView(title);
-        status=new TextView(this);status.setText("Selecteer je eigen Spotify 9.1.90.2270 APK. De Mixer-knop opent een menu met opgeslagen playlistvelden en verhouding; afspelen is nog niet gekoppeld. Patchen en ondertekenen gebeuren op dit apparaat.");root.addView(status);
+        status=new TextView(this);status.setText("Selecteer je eigen originele Spotify-APK. De Mixer-knop opent een menu met opgeslagen playlistvelden en verhouding; afspelen is nog niet gekoppeld. Patchen en ondertekenen gebeuren op dit apparaat.");root.addView(status);
         select=new Button(this);select.setText("1. Selecteer Spotify APK");root.addView(select);
         select.setOnClickListener(v -> {Intent i=new Intent(Intent.ACTION_OPEN_DOCUMENT);i.addCategory(Intent.CATEGORY_OPENABLE);i.setType("*/*");startActivityForResult(i,PICK);});
         patch=new Button(this);patch.setText("2. Bouw en onderteken");patch.setEnabled(false);root.addView(patch);patch.setOnClickListener(v -> build());
@@ -36,7 +36,7 @@ public class InstallerActivity extends Activity {
         super.onActivityResult(request,result,data);
         if(request==PERMISSION){if(getPackageManager().canRequestPackageInstalls())install();else status.setText("Installatietoestemming niet verleend. Je kunt opnieuw op installeren tikken.");return;}
         if(request!=PICK||result!=RESULT_OK||data==null||data.getData()==null||busy)return;
-        Uri uri=data.getData();output.delete();input.delete();controls(false);status.setText("APK lokaal kopiëren en exact controleren…");
+        Uri uri=data.getData();output.delete();input.delete();controls(false);status.setText("APK lokaal kopiëren en handtekening controleren…");
         new Thread(() -> {
             try {
                 try(InputStream in=getContentResolver().openInputStream(uri);OutputStream out=new FileOutputStream(input)) {
@@ -45,9 +45,12 @@ public class InstallerActivity extends Activity {
                     while((n=in.read(buffer))!=-1){count+=n;if(count>300L*1024*1024)throw new IOException("Bestand groter dan 300 MB");out.write(buffer,0,n);}
                 }
                 PackageInfo info=getPackageManager().getPackageArchiveInfo(input.getPath(),0);
-                if(info==null||!"com.spotify.music".equals(info.packageName)||!"9.1.90.2270".equals(info.versionName))throw new IOException("Pakket of versie niet ondersteund");
-                if(!PatchEngine.INPUT_SHA256.equals(PatchEngine.sha256(input)))throw new IOException("SHA-256 wijkt af van de onderzochte APK");
-                message("Exacte doel-APK gecontroleerd. Klaar om het Mixer-menu te injecteren.");
+                if (info == null || !"com.spotify.music".equals(info.packageName)
+                        || info.applicationInfo == null || (info.splitNames != null && info.splitNames.length > 0)) {
+                    throw new IOException("Selecteer een zelfstandige Spotify-APK (com.spotify.music).");
+                }
+                PatchEngine.verifySpotifySignature(input);
+                message("Spotify " + info.versionName + " gecontroleerd. De patch controleert het Mixer-invoegpunt voordat de APK wordt gebouwd.");
             }catch(Exception e){input.delete();message("Controle mislukt: "+e.getMessage());}
             finally{runOnUiThread(()->controls(true));}
         },"apk-check").start();
