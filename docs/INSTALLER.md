@@ -2,9 +2,9 @@
 
 `installer` is the sole user-facing APK. `payload` is a build-only Android module: its unsigned release APK is opened by Gradle and only its `classes.dex` is embedded as `assets/mixer.dex`. Do not distribute the payload APK as a second application.
 
-The installer has no network permission. Android's document picker supplies a user-selected URI; a background worker copies at most 300 MB into private cache. Package/version inspection and an exact SHA-256 gate precede patching. No external tool downloads are needed on the phone.
+The installer has no network permission. Android's document picker supplies a user-selected URI; a background worker copies at most 300 MB into private cache. The installer checks the package identifier and verifies the APK signature against the Spotify certificate fingerprint recorded in the research. The version is informational. No external tool downloads are needed on the phone.
 
-`PatchEngine` rewrites only `classes2.dex` with dexlib2. It requires exactly one `RETURN_VOID` in `SpotifyMainActivity.onResume()V`, inserts `invoke-static/range {p0}, MixerMenu.attach(Activity)` immediately before it, and leaves the register count unchanged. It adds the payload as `classes18.dex`. The byte-identical binary manifest and resource table remain, so no resource compiler or manifest editor is required. Original signature files and source-stamp marker are removed, while unrelated META-INF resources remain.
+`PatchEngine` scans the APK’s DEX files for a unique `SpotifyMainActivity` and rewrites only the DEX that contains it. It adds `invoke-static/range {p0}, MixerMenu.attach(Activity)` to the normal return paths of `onResume()V` with the original register count. The payload becomes the next numbered DEX file. An APK with a missing hook, duplicate entries or pre-existing Mixer classes is rejected. The byte-identical binary manifest and resource table remain, so no resource compiler or manifest editor is required. Original signature files and source-stamp marker are removed, while unrelated META-INF resources remain.
 
 ZIP rebuilding stores native libraries with 16 KB data-offset alignment and resources.arsc with 4-byte alignment. This does not change ELF load-segment alignment or prove compatibility with a 16 KB-page Android device. The original APK includes libraries with 4 KB load alignment.
 

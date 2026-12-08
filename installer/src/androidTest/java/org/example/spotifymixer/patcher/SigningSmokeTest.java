@@ -21,6 +21,12 @@ public class SigningSmokeTest {
             try(OutputStream out=new FileOutputStream(input)){out.write(PatchEngine.read(test.getAssets().open("fixture.apk")));}
             LocalSigner.sign(input,output);
             assertTrue(output.length()>0);
+            try {
+                PatchEngine.verifySpotifySignature(output);
+                fail("A valid APK signed with the local key must not pass Spotify verification");
+            } catch (IOException expected) {
+                assertTrue(expected.getMessage().contains("Spotify-certificaat"));
+            }
             android.net.Uri uri=FileProvider.getUriForFile(app,app.getPackageName()+".files",output);
             assertEquals("content",uri.getScheme());
             try(InputStream in=app.getContentResolver().openInputStream(uri)){assertNotNull(in);assertEquals('P',in.read());}

@@ -135,7 +135,7 @@ public final class PatchEngine {
             }
             pool.internClass(new ImmutableClassDef(c.getType(),c.getAccessFlags(),c.getSuperclass(),c.getInterfaces(),c.getSourceFile(),c.getAnnotations(),c.getFields(),methods));
         }
-        if(hooks!=1)throw new IOException("Verwacht precies één onResume-return, gevonden: "+hooks);
+        if (hooks == 0) throw new IOException("Geen geschikt onResume-invoegpunt gevonden in SpotifyMainActivity.");
         MemoryDataStore store=new MemoryDataStore(); pool.writeTo(store); return store.getData();
     }
     static final class Counter extends FilterOutputStream {
