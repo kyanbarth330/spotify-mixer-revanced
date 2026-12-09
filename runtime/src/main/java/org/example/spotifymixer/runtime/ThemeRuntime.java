@@ -22,10 +22,12 @@ public final class ThemeRuntime {
  private static final class Binding implements ViewTreeObserver.OnGlobalLayoutListener,Runnable {
   final WeakReference<Activity> activity;final WeakReference<View> root;final Map<View,Saved> saved=new WeakHashMap<>();final Handler handler=new Handler(Looper.getMainLooper());ViewTreeObserver observer;long last;boolean queued,closed;final int status,navigation,flags;
   Binding(Activity a){activity=new WeakReference<>(a);root=new WeakReference<>(a.getWindow().getDecorView());status=a.getWindow().getStatusBarColor();navigation=a.getWindow().getNavigationBarColor();flags=a.getWindow().getDecorView().getSystemUiVisibility();}
+  final SpotifyScreenText screenText=new SpotifyScreenText();
   void observe(){View r=root.get();if(r!=null){observer=r.getViewTreeObserver();observer.addOnGlobalLayoutListener(this);}}
-  public void onGlobalLayout(){if(palette!=null)request(false);}
+  public void onGlobalLayout(){if(palette!=null||screenText.hasProfile())request(false);}
   void request(boolean immediate){if(closed)return;if(immediate){handler.removeCallbacks(this);queued=false;run();}else if(!queued){queued=true;handler.postDelayed(this,Math.max(0,250-(SystemClock.uptimeMillis()-last)));}}
   public void run(){queued=false;if(closed)return;View r=root.get();Activity a=activity.get();if(r==null||a==null||a.isDestroyed())return;last=SystemClock.uptimeMillis();
+   screenText.apply(a,r);
    // Studio owns its preview colors; global theming must not recolor other palettes.
    if(r.findViewWithTag(ThemeStudio.ROOT_TAG)!=null){restore();return;}
    ThemePalette p=palette;if(p==null){restore();a.getWindow().setStatusBarColor(status);a.getWindow().setNavigationBarColor(navigation);r.setSystemUiVisibility(flags);return;}

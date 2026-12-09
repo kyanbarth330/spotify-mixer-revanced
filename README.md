@@ -1,5 +1,9 @@
 # SpotEnhancer
 
+## Spotify UI Studio
+
+Open **Spotify UI Studio** from the SpotEnhancer home screen. Preview and save an appearance profile separately for Home, Library and Player. **Restore this screen** clears just that screen’s profile. Compact and large text apply to standard Android labels on Home and Library when the native tab can be identified. Player layout and the Studio’s AMOLED preview are preview-only. Theme Studio remains available for supported global color changes.
+
 ## Compatibility build
 
 The full SpotEnhancer interface is bundled for compatible, original standalone Spotify APKs. The installer verifies the Spotify signing certificate and finds the main Activity across DEX files. For builds other than the verified 9.1.90.2270 input, the tools panel and screens are available, while features that require version-specific Spotify playlist, player, media session or Compose hooks depend on those hooks being ported. Account access continues to use the project's membership server.

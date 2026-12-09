@@ -13,7 +13,7 @@ public final class SpotEnhancerActivity extends Activity {
         if(Build.VERSION.SDK_INT>=33)getOnBackInvokedDispatcher().registerOnBackInvokedCallback(0,this::back);
         String route=state==null?getIntent().getStringExtra("screen"):state.getString("screen");
         try{draft=library.active();}catch(Exception e){failure(e);draft=new MixConfig(Collections.emptyList(),false);}
-        if(route!=null&&route.startsWith("tool:"))tool(route.substring(5));else if("mixer".equals(route))mixer();else if("creator".equals(route))creator();else if("themes".equals(route))themes();else if("equalizer".equals(route))equalizer();else if("account".equals(route))account();else home();
+        if(route!=null&&route.startsWith("tool:"))tool(route.substring(5));else if("mixer".equals(route))mixer();else if("creator".equals(route))creator();else if("themes".equals(route))themes();else if("equalizer".equals(route))equalizer();else if("account".equals(route))account();else if("ui_studio".equals(route))uiStudio();else home();
         Auth.listen(accountChanged);
     }
     protected void onSaveInstanceState(Bundle out){out.putString("screen",screen);if(themeStudio!=null)themeStudio.saveState(out);super.onSaveInstanceState(out);}
@@ -30,7 +30,11 @@ public final class SpotEnhancerActivity extends Activity {
     private static String error(Exception e){Throwable t=e;while(t.getCause()!=null)t=t.getCause();return t.getMessage()==null?t.getClass().getSimpleName():t.getMessage();}
     private boolean persist(){try{library.save(draft);shown=library.signature();prepared=null;session.invalidate();if(start!=null){start.setEnabled(false);start.setVisibility(View.GONE);}if(load!=null)load.setVisibility(View.VISIBLE);return true;}catch(Exception e){failure(e);return false;}}
     private void home(){
-        LinearLayout body=page("SpotEnhancer","home");TextView brand=text(body,"SpotEnhancer",30,true);android.text.SpannableString styled=new android.text.SpannableString("SpotEnhancer");styled.setSpan(new android.text.style.ForegroundColorSpan(EnhancerPanel.GREEN),4,12,0);brand.setText(styled);muted(body,"Make it yours");button(body,Auth.status()+"  ›",false,this::account);
+        LinearLayout body=page("SpotEnhancer","home");
+        LinearLayout shortcuts=EnhancerPanel.card(body);
+        EnhancerPanel.feature(shortcuts,"Spotify UI Studio","Screen previews and appearance profiles","presets",this::uiStudio);
+        EnhancerPanel.feature(shortcuts,"Open Mixer","Blend your playlists","mix",this::mixer);
+        button(shortcuts,Auth.status()+"  ›",false,this::account);
         EditText search=new EditText(this);search.setSingleLine(true);search.setTextColor(EnhancerPanel.WHITE);search.setTextSize(14);search.setHintTextColor(EnhancerPanel.MUTED);search.setHint("Search features");search.setBackground(EnhancerPanel.surface(EnhancerPanel.CARD,14,this,true));search.setPadding(dp(14),0,dp(14),0);EnhancerIcon searchIcon=new EnhancerIcon("search",EnhancerPanel.MUTED);searchIcon.setBounds(0,0,dp(18),dp(18));search.setCompoundDrawables(searchIcon,null,null,null);search.setCompoundDrawablePadding(dp(10));LinearLayout.LayoutParams sp=new LinearLayout.LayoutParams(-1,dp(46));sp.topMargin=dp(16);sp.bottomMargin=dp(12);body.addView(search,sp);
         HorizontalScrollView categories=new HorizontalScrollView(this);categories.setHorizontalScrollBarEnabled(false);LinearLayout tabs=new LinearLayout(this);categories.addView(tabs);body.addView(categories);
         LinearLayout features=new LinearLayout(this);features.setOrientation(1);body.addView(features);
@@ -41,13 +45,14 @@ public final class SpotEnhancerActivity extends Activity {
             String[][] items={{"Playlist Mixer","Blend your playlists","mix","Playback"},{"Mix Presets","Your saved combinations","presets","Playback"},{"Mix History","Pick up where you left off","history","Playback"},{"Equalizer","Shape your local playback sound","mix","Playback"},{"Theme Studio","Global color presets for Spotify","presets","Appearance"},{"Playlist Creator","Search music and create a playlist","plus","Tools"},{"Diagnostics","Connection and troubleshooting","tools","Tools"}};
             for(String[] item:items)if((category.equals("All")||category.equals(item[3]))&&(item[0]+" "+item[1]).toLowerCase(Locale.ROOT).contains(query.toLowerCase(Locale.ROOT))){count++;EnhancerPanel.feature(features,item[0]+(Auth.allowed(featureId(item[0]))?"":"  🔒"),item[1],item[2],()->{if(item[0].equals("Playlist Mixer"))mixer();else if(item[0].equals("Equalizer"))equalizer();else if(item[0].equals("Theme Studio"))themes();else if(item[0].equals("Playlist Creator"))creator();else if(item[0].equals("Diagnostics"))diagnostics();else collection(item[0].equals("Mix History"));});}
             for(FeatureCatalog.Feature f:FeatureCatalog.ALL)if((category.equals("All")||category.equals(f.category))&&(f.title+" "+f.subtitle).toLowerCase(Locale.ROOT).contains(query.toLowerCase(Locale.ROOT))){count++;EnhancerPanel.feature(features,f.title+(Auth.allowed(f.id)?"":"  🔒"),f.subtitle,"tools",()->tool(f.id));}
-            if(count==0)muted(features,"No features in this category yet.");TextView footer=muted(features,"More features, one place");footer.setGravity(Gravity.CENTER);footer.setPadding(0,dp(18),0,0);
+            if(count==0)muted(features,"No matching features.");
         };
         search.setText(query);search.addTextChangedListener(new TextWatcher(){public void beforeTextChanged(CharSequence s,int st,int n,int a){}public void onTextChanged(CharSequence s,int st,int before,int n){query=s.toString();render.run();}public void afterTextChanged(Editable e){}});render.run();
     }
     private static String featureId(String title){switch(title){case "Playlist Mixer":return "mixer";case "Mix Presets":return "presets";case "Mix History":return "history";case "Equalizer":return "equalizer";case "Theme Studio":return "themes";case "Playlist Creator":return "creator";default:return "diagnostics";}}
     private boolean locked(String id,String title){if(Auth.allowed(id))return false;LinearLayout body=page(title,"locked:"+id);AccountPanel.locked(this,body,title);return true;}
     private void playlistCover(ImageView view,String cover,int token){if(cover==null||cover.isEmpty()){view.setContentDescription("Playlist cover unavailable");return;}PlaylistMetadataStore.image(cover,bitmap->onMixer(token,()->{if(bitmap!=null){view.setImageBitmap(bitmap);view.setContentDescription("Playlist cover");}else view.setContentDescription("Playlist cover unavailable");}));}
+    private void uiStudio(){new SpotifyUiStudio(this,page("Spotify UI Studio","ui_studio"),prefs);}
     private void account(){AccountPanel.render(this,page("Account","account"));}
     private void accountChanged(){if(isFinishing()||isDestroyed())return;String current=screen;if(current.equals("account"))account();else if(current.equals("home"))home();else if(current.startsWith("tool:"))tool(current.substring(5));else if(current.equals("equalizer"))equalizer();else if(current.equals("themes")){if(themeStudio!=null&&Auth.allowed("themes"))themeStudio.refreshAccess();else themes();}else if(current.equals("creator"))creator();else if(current.equals("history"))collection(true);else if(current.equals("presets"))collection(false);else if(current.startsWith("locked:"))home();}
     private int dp(int n){return EnhancerPanel.dp(this,n);}
