@@ -12,6 +12,10 @@ public final class MediaToolsRuntime {
  private static String lastTrack,notice="Waiting for a Spotify media session";
  private static AlarmManager.OnAlarmListener alarm;private static MediaSession.Token timerToken;private static long deadline;private static final Runnable TIMER=MediaToolsRuntime::fireTimer;
  public static void capture(Object wrapper){try{Field field=Class.forName("p.bqf0",false,wrapper.getClass().getClassLoader()).getDeclaredField("a");field.setAccessible(true);Object value=field.get(wrapper);if(value instanceof MediaSession)captureSession((MediaSession)value);}catch(ReflectiveOperationException|RuntimeException|LinkageError error){Diagnostics.event("Media session capture unavailable: "+error.getClass().getSimpleName());}}
+ public static void setActiveAndCapture(MediaSession session, boolean active) {
+  session.setActive(active);
+  if (active) captureSession(session);
+ }
  public static void captureSession(MediaSession session){MAIN.post(()->{try{if(app==null){if(pending.size()<8)pending.add(session);return;}connect(session);}catch(RuntimeException error){notice="Media session unavailable: "+error.getClass().getSimpleName();}});}
  public static void attach(Context context){if(Looper.myLooper()!=Looper.getMainLooper()){MAIN.post(()->attach(context.getApplicationContext()));return;}if(app==null){app=context.getApplicationContext();prefs=app.getSharedPreferences(Mixer.PREFS,0);for(MediaSession session:new ArrayList<>(pending))try{connect(session);}catch(RuntimeException ignored){}pending.clear();} }
  private static void connect(MediaSession session){MediaController c=session.getController();if(!c.getPackageName().equals(app.getPackageName()))return;MediaSession.Token token=c.getSessionToken();if(controllers.containsKey(token))return;

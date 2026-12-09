@@ -141,6 +141,17 @@ public final class Patcher {
             } else {
                 ZipEntry target = findActivityDex(zip, dexEntries.values());
                 replacements.put(target.getName(), hook(readEntry(zip, target)));
+                int mediaDexCount = 0;
+                for (ZipEntry entry : dexEntries.values()) {
+                    byte[] base = replacements.get(entry.getName());
+                    byte[] patched = MediaActivationHook.patch(base != null ? base : readEntry(zip, entry));
+                    if (patched != null) {
+                        replacements.put(entry.getName(), patched);
+                        mediaDexCount++;
+                    }
+                }
+                log.accept(mediaDexCount == 0 ? "[INFO] No compatible Android media-session activation found"
+                    : "[OK] Android media-session activation patched in " + mediaDexCount + " DEX file(s)");
             }
             log.accept("[BUILD] Rebuilding APK · preserve resources/native libraries · 16 KiB alignment");
             try (CountOutput counter = new CountOutput(new FileOutputStream(unsigned)); ZipOutputStream out = new ZipOutputStream(counter)) {

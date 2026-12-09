@@ -38,7 +38,36 @@ final class ToolsPanel {
   }
  }
  private void openCinema(){if(!Auth.enabled(prefs,"cinema"))note(body,"Enable Cinema Player separately to open it.");button(body,"Open Cinema Player",false,()->{activity.startActivity(new Intent(activity,SpotEnhancerActivity.class).putExtra("screen","tool:cinema").putExtra("from_spotify",true));activity.finish();});}
- private void sleep(){note(body,MediaToolsRuntime.timerStatus());EditText minutes=input(body,"Sleep timer minutes",Integer.toString(prefs.getInt("sleep_minutes",30)),true);button(body,"Start sleep timer",true,()->{int value=number(minutes,1,1440);if(!save(prefs.edit().putInt("sleep_minutes",value)))return;MediaToolsRuntime.startTimer(value);rebuild.run();}).setEnabled(MediaToolsRuntime.supports(PlaybackState.ACTION_PAUSE));button(body,"Cancel sleep timer",false,()->{MediaToolsRuntime.cancelTimer();rebuild.run();});note(body,"Local playback only. The timer belongs to this process and original session; it is cancelled by process death or session destruction. Android can delay background alarms. A pause request is not proof that sound stopped.");}
+ private void sleep(){
+  TextView status=note(body,MediaToolsRuntime.timerStatus());
+  EditText minutes=input(body,"Sleep timer minutes",Integer.toString(prefs.getInt("sleep_minutes",30)),true);
+  Button start=button(body,"Start sleep timer",true,()->{
+   int value=number(minutes,1,1440);
+   MediaToolsRuntime.startTimer(value);
+   save(prefs.edit().putInt("sleep_minutes",value));
+   rebuild.run();
+  });
+  button(body,"Cancel sleep timer",false,()->{MediaToolsRuntime.cancelTimer();rebuild.run();});
+  note(body,"The timer pauses local playback in the original session. Closing the app process or ending the session cancels the timer.");
+  Runnable update=new Runnable(){
+   public void run(){
+    if(closed)return;
+    MediaController current=MediaToolsRuntime.controller();
+    boolean available=MediaToolsRuntime.supports(PlaybackState.ACTION_PAUSE);
+    String message=MediaToolsRuntime.timerStatus();
+    if(MediaToolsRuntime.remaining()==0&&!available){
+     if(current==null)message="Start a track in Spotify on this device to connect the timer.";
+     else if(!MediaToolsRuntime.local(current))message="Play on this device to use the sleep timer.";
+     else message="This playback session does not currently offer pause.";
+    }
+    status.setText(message);
+    start.setEnabled(available&&enabled());
+    if(status.isAttachedToWindow())status.postDelayed(this,1000);
+   }
+  };
+  update.run();
+  status.post(update);
+ }
  private void cinema(){
   MediaController controller=MediaToolsRuntime.controller();if(controller==null){note(body,MediaToolsRuntime.status());button(body,"Refresh media connection",false,rebuild);return;}
   activity.getWindow().addFlags(WindowManager.LayoutParams.FLAG_FULLSCREEN);
