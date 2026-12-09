@@ -70,24 +70,7 @@ final class SpotifyUiStudio {
         TextView title = EnhancerPanel.label(preview, "", 22, EnhancerPanel.WHITE, true);
         TextView subtitle = EnhancerPanel.label(preview, "", 15, EnhancerPanel.MUTED, false);
         TextView details = EnhancerPanel.label(body, "", 13, EnhancerPanel.MUTED, false);
-        Runnable render = () -> {
-            Screen screen = Screen.values()[screens.getSelectedItemPosition()];
-            Profile profile = Profile.values()[profiles.getSelectedItemPosition()];
-            preview.setBackground(EnhancerPanel.surface(profile.background, 14, activity, true));
-            title.setText(screen.title);
-            title.setTextSize(TypedValue.COMPLEX_UNIT_SP, 22 * profile.scale);
-            subtitle.setText(screen.subtitle);
-            subtitle.setTextSize(TypedValue.COMPLEX_UNIT_SP, 15 * profile.scale);
-            details.setText(screen == Screen.PLAYER
-                ? "Player preview. Spotify's native player layout is not yet linked."
-                : "Text scaling applies to supported Android views when Spotify identifies the selected tab. AMOLED here is a preview.");
-        };
-        listen(screens, () -> {
-            profiles.setSelection(saved(prefs, Screen.values()[screens.getSelectedItemPosition()]).ordinal());
-            render.run();
-        });
-        listen(profiles, render);
-        EnhancerPanel.button(body, "Apply to this screen", true, () -> {
+        android.widget.Button apply = EnhancerPanel.button(body, "Apply to this screen", true, () -> {
             Screen screen = Screen.values()[screens.getSelectedItemPosition()];
             Profile profile = Profile.values()[profiles.getSelectedItemPosition()];
             if (!prefs.edit().putString(screen.key(), profile.name()).commit()) {
@@ -97,6 +80,29 @@ final class SpotifyUiStudio {
             ThemeRuntime.refresh(activity);
             Toast.makeText(activity, screen.label + " profile saved", Toast.LENGTH_SHORT).show();
         });
+        Runnable render = () -> {
+            Screen screen = Screen.values()[screens.getSelectedItemPosition()];
+            Profile profile = Profile.values()[profiles.getSelectedItemPosition()];
+            preview.setBackground(EnhancerPanel.surface(profile.background, 14, activity, true));
+            title.setText(screen.title);
+            title.setTextSize(TypedValue.COMPLEX_UNIT_SP, 22 * profile.scale);
+            subtitle.setText(screen.subtitle);
+            subtitle.setTextSize(TypedValue.COMPLEX_UNIT_SP, 15 * profile.scale);
+            boolean previewOnly = screen == Screen.PLAYER || profile == Profile.AMOLED;
+            apply.setText(previewOnly ? "Save preview profile" : "Apply to this screen");
+            if (screen == Screen.PLAYER) {
+                details.setText("Player preview. Spotify's native player layout is not yet linked.");
+            } else if (profile == Profile.AMOLED) {
+                details.setText("Preview only. Open Theme Studio to change supported Spotify colors.");
+            } else {
+                details.setText("Applies to standard Android labels when the selected Spotify tab can be identified.");
+            }
+        };
+        listen(screens, () -> {
+            profiles.setSelection(saved(prefs, Screen.values()[screens.getSelectedItemPosition()]).ordinal());
+            render.run();
+        });
+        listen(profiles, render);
         EnhancerPanel.button(body, "Restore this screen", false, () -> {
             Screen screen = Screen.values()[screens.getSelectedItemPosition()];
             if (!prefs.edit().remove(screen.key()).commit()) {
